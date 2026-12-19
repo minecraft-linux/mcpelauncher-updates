@@ -315,7 +315,7 @@ void validate(void(*cbk)()) {
     registerNatives(env, HttpClientRequest, std::initializer_list<JNINativeMethod> {
       { cryptstring("OnRequestCompleted"), cryptstring("(JLcom/xbox/httpclient/HttpClientResponse;)V"), (void*)OnRequestCompleted },
       { cryptstring("OnRequestFailed"), cryptstring("(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V"), (void*)OnRequestFailed2 },
-      { cryptstring("OnRequestCompleted"), cryptstring("(JLjava/lang/String;)V"), (void*)OnRequestFailed }
+      { cryptstring("OnRequestFailed"), cryptstring("(JLjava/lang/String;)V"), (void*)OnRequestFailed }
     });
 
     playapi::device_info device;
@@ -406,6 +406,14 @@ ARCH_FOLDER
             IF_DEBUG(std::cout << "Id: " << data.id() << std::endl);
             if(data.has_downloadurl() && (data.id() == "config.x86" || data.id() == "config.x86_64" || data.id() == "config.arm64_v8a")) {
               IF_DEBUG(std::cout << "Native Url: " << data.downloadurl() << std::endl);
+              Dl_info cached_info;
+              dladdr((void*)&find_eocd_backward, &cached_info);
+              std::filesystem::path cached_outPath{std::filesystem::path(cached_info.dli_fname).parent_path() / cryptstring("patches") / "v1.26.0.2/" ARCH_FOLDER};
+              std::error_code cached_ec;
+              if (std::filesystem::exists(cached_outPath / "libmaesdk.so", cached_ec) && std::filesystem::file_size(cached_outPath / "libmaesdk.so", cached_ec) > 0) {
+                std::cout << "Using cached libmaesdk.so" << std::endl;
+                continue;
+              }
               auto http_range_get = [&](const std::string &url, uint64_t start, uint64_t end) {
                 auto cookie = dd.downloadauthcookie(0);
                 playapi::http_request req(data.downloadurl());
@@ -419,9 +427,9 @@ ARCH_FOLDER
 
                 req.set_follow_location(true);
                 req.set_timeout(0L);
-                std::cout << std::endl << "Starting download...";
+                std::cout << std::endl << "Starting download..." << std::endl;
                 auto resp = req.perform();
-                std::cout << std::endl << "Finished download?";
+                std::cout << std::endl << "Finished download?" << std::endl;
                 return resp.get_body();
               };
 
@@ -481,8 +489,14 @@ Dl_info info;
           token_file << OUR_ENCRYPTED_TOKEN;
           token_file.close();
           callback();
-      }, [](std::exception_ptr ptr) {});
-    }, [](std::exception_ptr ptr) {});
+      }, [](std::exception_ptr ptr) {
+          try { if (ptr) std::rethrow_exception(ptr); }
+          catch (const std::exception& e) { std::cerr << "[mcpelauncher-updates] delivery error: " << e.what() << std::endl; }
+      });
+    }, [](std::exception_ptr ptr) {
+        try { if (ptr) std::rethrow_exception(ptr); }
+        catch (const std::exception& e) { std::cerr << "[mcpelauncher-updates] details error: " << e.what() << std::endl; }
+    });
     
     env->UnregisterNatives(HttpClientRequest);
     registerNativesFromGame(env, HttpClientRequest, std::initializer_list<JNINativeMethod> {
